@@ -1,24 +1,39 @@
-# APMX
+# APMX 0.2 — Live Lyric Recognition & Cross-Matching
 
-APMX (AI Predictive Music Cross-Matching Engine) is a CPU-first research project for recognizing sung lyrics and matching them to a local song catalog. The first prototype inspects audio from disk using Python's standard library. Sung-lyric transcription, song matching, live capture, and streaming are research milestones. There are no recognition results yet.
+See `APMX_Full_Project_Documentation.pdf` for the complete project readout, prior-art notes, architecture, ethical principles, evaluation plan, and roadmap.
 
-## Run the prototype
+## Current capability
+- Captures live microphone audio in short windows (default 5 seconds).
+- Uses pretrained Faster-Whisper to transcribe each window.
+- Optionally compares recognized text with lines in a local UTF-8 lyric reference file using RapidFuzz.
+- Uses true overlapping windows: the default 1-second overlap is reused from the previous window.
+- Deletes each temporary WAV after transcription.
 
-Use Python 3.10 or later. From the repository root, run the following command with a local uncompressed PCM WAV file.
+## Not yet implemented
+No model training, vocal separation, searchable lyric database, semantic lyric retrieval, melody comparison, calibrated confidence, or AI-origin detection. A fuzzy score is a heuristic similarity score, not a probability and not proof of copying.
 
-```sh
-python apmx.py path/to/recording.wav
+## Requirements
+Python 3.10+ recommended. See `requirements.txt`. On Linux, `sounddevice` may require PortAudio development libraries. The first model run downloads model files; later inference can run locally.
+
+## Windows
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\scripts\setup_windows.ps1
+.\.venv\Scripts\Activate.ps1
+python .\apmx_live.py --model small --device cpu
 ```
 
-The command reads audio in bounded blocks and reports channel count, sample rate, sample width, frame count, and duration as JSON. It does not write to the input file. No GPU, network access, or Python packages are required.
-
-If you already have FFmpeg, you can try converting MP3 or MP4 media to a separate WAV file. The command selects the first audio stream, and `-n` protects existing output files. This conversion path awaits verification.
-
-```sh
-ffmpeg -n -i input.mp4 -map 0:a:0 -ac 1 -ar 16000 -c:a pcm_s16le working.wav
-python apmx.py working.wav
+## Ubuntu / Debian
+```bash
+chmod +x scripts/*.sh
+./scripts/setup_ubuntu.sh
+source .venv/bin/activate
+python ./apmx_live.py --model small --device cpu
 ```
 
-See [the research plan](docs/research.md) for experiments and reporting. To contribute, open an issue describing the proposed change or submit a pull request with reproduction steps and credit for sources and contributors. Keep recordings and lyric references local unless their rights holders authorize redistribution.
+## Compare against supplied lyrics
+```bash
+python apmx_live.py --reference-lyrics examples/reference_lyrics.txt --model small
+```
 
-The prototype code and documentation are available under the [MIT License](LICENSE).
+Press Ctrl+C to stop. See `PROJECT_SCOPE.md` and `RELEASE_NOTES.md` for boundaries and provenance. This package has not been validated on the user's specific hardware.

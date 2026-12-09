@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""APMX 0.2 — live lyric recognition and reference-phrase cross-matching."""
+from __future__ import annotations
+import argparse
+import tempfile
+import time
+from pathlib import Path
+import numpy as np
+import sounddevice as sd
+import soundfile as sf
+from faster_whisper import WhisperModel
+from rapidfuzz import fuzz, process
+
+def load_reference(path: str | None) -> list[str]:
+    if not path:
+        return []
+    content = Path(path).read_text(encoding="utf-8")
+    return [line.strip() for line in content.splitlines()
+            if line.strip() and not (line.strip().startswith("[") and line.strip().endswith("]"))]
+
+def best_match(transcript: str, reference_lines: list[str]):
+    if not reference_lines or not transcript.strip():
+        return None, 0.0
+    result = process.extractOne(transcript, reference_lines, scorer=fuzz.token_set_ratio)
+    if result is None:
+        return None, 0.0
+    phrase, score, _ = result
+    return phrase, round(float(score), 1)
+
+def main():
+    p = argparse.ArgumentParser(description="APMX live lyric recognition prototype")
+    p.add_argument("--reference-lyrics", help="UTF-8 text file, one lyric phrase per line")
+    p.add_argument("--model", default="small", help="tiny, base, small, medium, large-v3")
+    p.add_argument("--language", default="en")
+    p.add_argument("--seconds", type=float, default=5.0)
+    p.add_argument("--overlap", type=float, default=1.0)
+    p.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
+    p.add_argument("--compute-type", default=None)
+    p.add_argument("--sample-rate", type=int, default=16000)
+    p.add_argument("--threshold", type=float, default=65.0,
+                   help="Heuristic text-similarity threshold, not probability")
+    args = p.parse_args()
+    if args.seconds <= 0 or args.overlap < 0 or args.overlap >= args.seconds:
+        p.error("--seconds must be positive and --overlap must be >= 0 and < --seconds")
+    refs = load_reference(args.reference_lyrics)
+    compute_type = args.compute_type or ("int8" if args.device == "cpu" else "float16")
+    print("\\nAPMX 0.2 — Live Lyric Recognition & Cross-Matching")
+    print("Loading Faster-Whisper model; first run may download model files...")
+    model = WhisperModel(args.model, device=args.device, compute_type=compute_type)
+    print(f"Model ready: {args.model} | device={args.device}")
+    print(f"Reference phrases: {len(refs)}" if refs else "No reference file: transcription-only mode.")
+    print("Allow microphone access. Press Ctrl+C to stop.")
+    n = int(args.seconds * args.sample_rate)
+    overlap_n = int(args.overlap * args.sample_rate)
+    step_n = n - overlap_n
+    started = time.monotonic()
+    count = 0
+    try:
+        # First window is full length. Later windows reuse the previous tail.
+        first = sd.rec(n, samplerate=args.sample_rate, channels=1, dtype="float32")
+        sd.wait()
+        window = np.asarray(first[:, 0], dtype=np.float32)
+        while True:
+            count += 1
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+                wav_path = Path(tmp.name)
+            try:
+                sf.write(str(wav_path), window, args.sample_rate)
+                segments, _info = model.transcribe(
+                    str(wav_path), language=args.language, beam_size=5,
+                    vad_filter=False, condition_on_previous_text=False)
+                transcript = " ".join(seg.text.strip() for seg in segments).strip()
+            finally:
+                wav_path.unlink(missing_ok=True)
+            t0 = (count - 1) * step_n / args.sample_rate
+            t1 = t0 + args.seconds
+            if transcript:
+                print(f"\\n[{t0:7.1f}s–{t1:7.1f}s] Heard: {transcript}")
+                if refs:
+                    phrase, score = best_match(transcript, refs)
+                    if phrase is not None:
+                        label = "LIKELY TEXT MATCH (heuristic)" if score >= args.threshold else "weak text match"
+                        print(f"  {label} | similarity={score:.1f}/100")
+                        print(f"  Reference: {phrase}")
+            else:
+                print(f"\\n[{t0:7.1f}s–{t1:7.1f}s] No clear words recognized.")
+            if overlap_n:
+                nxt = sd.rec(step_n, samplerate=args.sample_rate, channels=1, dtype="float32")
+                sd.wait()
+                fresh = np.asarray(nxt[:, 0], dtype=np.float32)
+                window = np.concatenate((window[-overlap_n:], fresh))
+            else:
+                nxt = sd.rec(n, samplerate=args.sample_rate, channels=1, dtype="float32")
+                sd.wait()
+                window = np.asarray(nxt[:, 0], dtype=np.float32)
+    except KeyboardInterrupt:
+        print(f"\\nStopped. Runtime: {time.monotonic()-started:.1f}s. APMX session ended.")
+
+if __name__ == "__main__":
+    main()
