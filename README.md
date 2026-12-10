@@ -4,7 +4,7 @@ See `APMX_Full_Project_Documentation.pdf` for the complete project readout, prio
 
 ## Current capability
 - Captures live microphone audio in short windows (default 5 seconds).
-- Uses pretrained Faster-Whisper to transcribe each window.
+- Uses pretrained Faster-Whisper to transcribe microphone audio or a local WAV file.
 - Optionally compares recognized text with lines in a local UTF-8 lyric reference file using RapidFuzz.
 - Uses true overlapping windows: the default 1-second overlap is reused from the previous window.
 - Deletes each temporary WAV after transcription.
@@ -17,23 +17,31 @@ Python 3.10+ recommended. See `requirements.txt`. On Linux, `sounddevice` may re
 
 ## Windows
 ```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\scripts\setup_windows.ps1
-.\.venv\Scripts\Activate.ps1
-python .\apmx_live.py --model small --device cpu
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe .\apmx_live.py --model small --device cpu
 ```
 
 ## Ubuntu / Debian
 ```bash
-chmod +x scripts/*.sh
-./scripts/setup_ubuntu.sh
-source .venv/bin/activate
-python ./apmx_live.py --model small --device cpu
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python ./apmx_live.py --model small --device cpu
 ```
 
-## Compare against supplied lyrics
+## Compare a WAV file against supplied lyrics
+Create a UTF-8 text file with one reference phrase per line. On Windows, run:
+
+```powershell
+.\.venv\Scripts\python.exe .\apmx_live.py --wav "song.wav" --reference-lyrics "lyrics.txt" --model small
+```
+
+APMX prints the recognized text, its timestamp in the file, and the closest reference phrase for each segment. Omit `--reference-lyrics` for transcription only or omit `--wav` to use the microphone.
+
+On Linux, use:
+
 ```bash
-python apmx_live.py --reference-lyrics examples/reference_lyrics.txt --model small
+.venv/bin/python ./apmx_live.py --wav "song.wav" --reference-lyrics "lyrics.txt" --model small
 ```
 
 Press Ctrl+C to stop. See `PROJECT_SCOPE.md` and `RELEASE_NOTES.md` for boundaries and provenance. This package has not been validated on the user's specific hardware.
